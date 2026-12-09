@@ -1,0 +1,24 @@
+.env
+**/.env
+.venv/
+venv/
+**/.venv/
+**/venv/
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+__pycache__/
+*.pyc
+*.db
+uploads/
+protected_uploads/
+
+**/.venv-ml/
+research/.venv-ml/
+
+# Environment and secret files
+.env
+.env.*
+!.env.example
+

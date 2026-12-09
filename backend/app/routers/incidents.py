@@ -182,7 +182,7 @@ def update_incident(
     incident_id: int,
     payload: IncidentUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles(["admin", "senior_ranger", "officer"])),
 ):
     incident = db.query(Incident).filter(Incident.id == incident_id).first()
     if not incident:

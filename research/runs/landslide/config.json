@@ -1,0 +1,50 @@
+{
+  "task": "landslide_segmentation",
+  "dataset": "ibm-nasa-geospatial/Landslide4sense (CC-BY-4.0)",
+  "splits": {
+    "train": 800,
+    "val": 245,
+    "test": 300
+  },
+  "architecture": "LandslideUNet (14-channel Sentinel-2 + ALOS PALSAR DEM/Slope U-Net, base=32)",
+  "img_size": 128,
+  "batch_size": 4,
+  "workers": 0,
+  "epochs_max": 45,
+  "patience": 10,
+  "lr": 0.0003,
+  "seed": 42,
+  "device": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+  "train_channel_mean": [
+    0.87037,
+    0.85794,
+    0.89115,
+    0.85985,
+    0.96089,
+    1.04276,
+    1.04371,
+    1.06155,
+    1.24405,
+    1.17989,
+    1.00961,
+    0.95219,
+    1.45276,
+    2.03363
+  ],
+  "train_channel_std": [
+    0.11074,
+    0.19115,
+    0.29298,
+    0.49878,
+    0.41432,
+    0.43582,
+    0.4552,
+    0.4909,
+    0.52756,
+    0.69224,
+    0.49219,
+    0.57502,
+    0.57092,
+    0.96953
+  ]
+}

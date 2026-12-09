@@ -1,0 +1,14 @@
+{
+  "best_epoch": 5,
+  "duration_sec": 156.75,
+  "iou": 0.3624,
+  "dice": 0.532,
+  "precision": 0.4058,
+  "recall": 0.7722,
+  "pixel_accuracy": 0.9767,
+  "tp": 53087,
+  "fp": 77747,
+  "fn": 15658,
+  "tn": 3867588,
+  "loss": 0.4726
+}

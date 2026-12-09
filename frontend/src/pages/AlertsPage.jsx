@@ -17,6 +17,7 @@ export function AlertsPage() {
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState(null)
+  const [actionError, setActionError] = useState('')
 
   const loadAlerts = () => {
     api
@@ -26,7 +27,7 @@ export function AlertsPage() {
         search,
       })
       .then(setIncidents)
-      .catch(() => {})
+      .catch((err) => setActionError(err.message || 'Could not load alerts.'))
   }
 
   useEffect(() => {
@@ -35,12 +36,17 @@ export function AlertsPage() {
 
   const quickUpdate = async (e, inc, status) => {
     e.stopPropagation()
-    await api.updateIncidentStatus(inc.id, {
-      status,
-      verification_notes: `Quick triage update to ${status}.`,
-    })
-    loadAlerts()
-    window.dispatchEvent(new Event('forestvigil:incidents-updated'))
+    setActionError('')
+    try {
+      await api.updateIncidentStatus(inc.id, {
+        status,
+        verification_notes: `Quick triage update to ${status}.`,
+      })
+      loadAlerts()
+      window.dispatchEvent(new Event('forestvigil:incidents-updated'))
+    } catch (err) {
+      setActionError(err.message || 'Status update failed.')
+    }
   }
 
   return (
@@ -104,6 +110,11 @@ export function AlertsPage() {
       </div>
 
       <div className="space-y-4">
+        {actionError && (
+          <div className="rounded-2xl bg-[#F5D8C9] border border-[#795B45]/30 px-4 py-3 text-xs font-semibold text-[#7E2B19]">
+            {actionError}
+          </div>
+        )}
         {incidents.map((inc) => (
           <div
             key={inc.id}

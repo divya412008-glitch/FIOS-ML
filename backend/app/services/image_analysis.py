@@ -86,6 +86,62 @@ def analyze_fire_image(image_bytes: bytes) -> Dict[str, Any]:
     h, w = img.shape[:2]
     total_pixels = float(h * w)
 
+    from app.ml.registry import MODEL_REGISTRY
+
+    fire_model = MODEL_REGISTRY["FOREST_FIRE"]
+    if fire_model.is_configured():
+        uid = uuid.uuid4().hex[:10]
+        orig_name = f"fire_{uid}_orig.jpg"
+        ann_name = f"fire_{uid}_ann.jpg"
+        orig_path = ORIGINALS_DIR / orig_name
+        ann_path = ANNOTATED_DIR / ann_name
+        cv2.imwrite(str(orig_path), img, [cv2.IMWRITE_JPEG_QUALITY, 90])
+
+        pred = fire_model.predict(orig_path, extra={"annotated_output_path": str(ann_path)})
+        if pred.model_configured and pred.status == "INFERENCE_COMPLETED":
+            proc = pred.processing_info or {}
+            dets = proc.get("detections", [])
+            if not (proc.get("annotated_saved") and ann_path.exists()):
+                cv2.imwrite(str(ann_path), img, [cv2.IMWRITE_JPEG_QUALITY, 90])
+            fire_boxes = int(proc.get("fire_boxes", 0))
+            smoke_boxes = int(proc.get("smoke_boxes", 0))
+            detected = len(dets) > 0
+            top_conf = pred.confidence_score
+            severity = (
+                "critical" if fire_boxes >= 2 or (top_conf or 0) >= 0.80
+                else "high" if fire_boxes >= 1
+                else "medium" if smoke_boxes >= 1
+                else "low"
+            )
+            return {
+                "module": "forest_fire",
+                "analysis_mode": "yolov8n_fire_smoke_prototype",
+                "is_trained_dl_model": True,
+                "model_notice": (
+                    "YOLOv8n Forest Fire & Smoke Prototype (trained on D-Fire). "
+                    "Potential AI Detection — Forest Officer verification required."
+                ),
+                "detected": detected,
+                "suggested_category": "forest_fire",
+                "suggested_severity": severity,
+                "confidence": top_conf,
+                "summary": (
+                    f"YOLOv8n detected {fire_boxes} fire and {smoke_boxes} smoke box(es) "
+                    f"(top confidence {round(top_conf * 100, 1)}%)."
+                    if detected and top_conf is not None
+                    else "YOLOv8n completed analysis and found 0 fire or smoke detections above threshold."
+                ),
+                "metrics": {
+                    "fire_boxes": fire_boxes,
+                    "smoke_boxes": smoke_boxes,
+                    "total_boxes": len(dets),
+                    "inference_ms": proc.get("inference_ms"),
+                    "resolution": f"{w}x{h}",
+                },
+                "original_image_url": f"/uploads/originals/{orig_name}",
+                "annotated_image_url": f"/uploads/annotated/{ann_name}",
+            }
+
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     # Flame hue (red-orange-yellow) with high saturation and brightness
     mask_low = cv2.inRange(hsv, np.array([0, 95, 145]), np.array([32, 255, 255]))
@@ -151,6 +207,72 @@ def analyze_deforestation_pair(before_bytes: bytes, after_bytes: bytes) -> Dict[
 
     h, w = before_img.shape[:2]
     after_resized = cv2.resize(after_img, (w, h), interpolation=cv2.INTER_AREA)
+
+    from app.ml.registry import MODEL_REGISTRY
+
+    defor_model = MODEL_REGISTRY["DEFORESTATION"]
+    if defor_model.is_configured():
+        uid = uuid.uuid4().hex[:10]
+        orig_name = f"deforest_{uid}_orig.jpg"
+        after_name = f"deforest_{uid}_after.jpg"
+        ann_name = f"deforest_{uid}_ann.jpg"
+        mask_name = f"deforest_{uid}_mask.png"
+        orig_path = ORIGINALS_DIR / orig_name
+        after_path = ORIGINALS_DIR / after_name
+        ann_path = ANNOTATED_DIR / ann_name
+        mask_path = ANNOTATED_DIR / mask_name
+        cv2.imwrite(str(orig_path), before_img, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        cv2.imwrite(str(after_path), after_resized, [cv2.IMWRITE_JPEG_QUALITY, 90])
+
+        pred = defor_model.predict(
+            orig_path,
+            extra={"after_image_path": str(after_path), "mask_output_path": str(mask_path)},
+        )
+        if pred.model_configured and pred.status == "INFERENCE_COMPLETED" and mask_path.exists():
+            proc = pred.processing_info or {}
+            mask_raw = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
+            mask_full = cv2.resize(mask_raw, (w, h), interpolation=cv2.INTER_NEAREST)
+            annotated = after_resized.copy()
+            overlay = annotated.copy()
+            overlay[mask_full > 127] = (55, 65, 225)
+            annotated = cv2.addWeighted(annotated, 0.65, overlay, 0.35, 0)
+            regions = _draw_contours_with_boxes(
+                annotated, (mask_full > 127).astype(np.uint8) * 255, (40, 80, 235), min_area=180, label="ChangeUNet Loss"
+            )
+            cv2.imwrite(str(ann_path), annotated, [cv2.IMWRITE_JPEG_QUALITY, 90])
+
+            loss_pct = float(proc.get("canopy_loss_pct", 0.0))
+            detected = loss_pct >= 1.5
+            severity = "critical" if loss_pct >= 18.0 else "high" if loss_pct >= 7.0 else "medium" if detected else "low"
+            return {
+                "module": "deforestation",
+                "analysis_mode": "change_unet_bitemporal",
+                "is_trained_dl_model": True,
+                "model_notice": (
+                    "ChangeUNet Bi-Temporal Canopy Change Segmentation (trained on Forest-Change, 256x256). "
+                    "Potential AI Detection — Officer verification required."
+                ),
+                "detected": detected,
+                "suggested_category": "deforestation",
+                "suggested_severity": severity,
+                "confidence": pred.confidence_score,
+                "summary": (
+                    f"ChangeUNet segmented {loss_pct}% potential canopy loss across {regions} patch(es)."
+                    if detected
+                    else f"ChangeUNet found minimal canopy change ({loss_pct}% segmented area)."
+                ),
+                "metrics": {
+                    "canopy_loss_pct": loss_pct,
+                    "mean_prob": proc.get("mean_prob"),
+                    "max_prob": proc.get("max_prob"),
+                    "cleared_patches": regions,
+                    "inference_ms": proc.get("inference_ms"),
+                    "resolution": f"{w}x{h}",
+                },
+                "original_image_url": f"/uploads/originals/{orig_name}",
+                "annotated_image_url": f"/uploads/annotated/{ann_name}",
+                "secondary_image_url": f"/uploads/originals/{after_name}",
+            }
 
     def excess_green(bgr: np.ndarray) -> np.ndarray:
         b, g, r = cv2.split(bgr.astype(np.float32))
@@ -256,8 +378,8 @@ def analyze_landslide_image(image_bytes: bytes) -> Dict[str, Any]:
         "analysis_mode": "cv_terrain_scar_analysis",
         "is_trained_dl_model": False,
         "model_notice": (
-            "Phase 1 Exposed-Soil & Edge-Texture Terrain Analysis. "
-            "U-Net / Random Forest landslide model attaches in Phase 3."
+            "Phase 1 Exposed-Soil & Edge-Texture Terrain Analysis (RGB upload). "
+            "Trained 14-channel LandslideUNet requires Sentinel-2 (12 bands) + DEM + Slope (.h5/.npy) and never fabricates missing channels."
         ),
         "detected": detected,
         "suggested_category": "landslide",

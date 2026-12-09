@@ -448,9 +448,10 @@ def run_sentinel2_landslide_screening(
             f"Bi-temporal Sentinel-2 NDVI drop >= 0.15 AND SWIR bare-soil (B11-B08)/(B11+B08) rise >= 0.06 "
             f"intersected with Copernicus GLO-30 DEM slope >= {min_slope_deg}°."
         ),
-        "is_trained_dl_model": dl_configured,
+        "is_trained_dl_model": False,
         "model_notice": (
-            f"Trained Landslide U-Net / Random Forest weights ({dl_detector.weights_filename}) are NOT configured yet. "
+            "This Sentinel-2 + DEM screening uses deterministic NDVI/SWIR + slope + rainfall thresholds "
+            "(14-channel LandslideUNet runs via /api/satellite/landslide/predict-patch on 14-band patches). "
             "Image differences combined with slope and rainfall screening do NOT confirm a landslide on their own; "
             "ground verification by forest/engineering staff is required."
         ),

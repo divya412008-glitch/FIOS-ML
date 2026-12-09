@@ -399,10 +399,10 @@ def run_sentinel2_deforestation_comparison(
             "bbox": bbox,
         },
         "algorithm": "Bi-Temporal Sentinel-2 L2A NDVI Change Detection: NDVI = (B08 - B04) / (B08 + B04), flagged where baseline NDVI >= 0.30 and drop >= 0.18",
-        "is_trained_dl_model": dl_configured,
+        "is_trained_dl_model": False,
         "model_notice": (
-            f"Trained U-Net / Siamese CNN weights ({dl_detector.weights_filename}) are NOT configured yet. "
-            "This milestone uses real Sentinel-2 Band 8 (NIR) and Band 4 (Red) NDVI comparison. "
+            "This Sentinel-2 STAC workflow uses deterministic Band 8 (NIR) and Band 4 (Red) NDVI comparison "
+            "(ChangeUNet runs on paired image uploads via /api/analysis/deforestation). "
             "Flagged areas represent potential vegetation loss — not confirmed illegal tree cutting — and require forest officer review."
         ),
         "valid_overlap_pct": round(valid_pct, 1),

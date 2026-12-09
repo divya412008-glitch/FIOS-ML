@@ -22,3 +22,8 @@ research/.venv-ml/
 .env.*
 !.env.example
 
+# Large raw datasets and downloaded base weights
+research/datasets/
+research/weights/
+**/weights/last.pt
+

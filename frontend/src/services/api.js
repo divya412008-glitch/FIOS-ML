@@ -12,6 +12,14 @@ export function setStoredToken(token) {
   }
 }
 
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
+
+export function resolveApiUrl(path) {
+  if (!path) return path
+  if (/^https?:\/\//i.test(path)) return path
+  return `${API_BASE_URL}${path}`
+}
+
 async function request(path, options = {}) {
   const token = getStoredToken()
   const headers = { ...(options.headers || {}) }
@@ -23,7 +31,7 @@ async function request(path, options = {}) {
     headers['Authorization'] = `Bearer ${token}`
   }
 
-  const res = await fetch(path, { ...options, headers })
+  const res = await fetch(resolveApiUrl(path), { ...options, headers })
 
   if (res.status === 401 && !path.includes('/api/auth/login')) {
     setStoredToken(null)

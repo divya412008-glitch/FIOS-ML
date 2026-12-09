@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { API_BASE_URL } from '../services/api'
 
 export function useLiveUpdates(onRefresh, intervalMs = 30000) {
   const [wsConnected, setWsConnected] = useState(false)
@@ -14,8 +15,10 @@ export function useLiveUpdates(onRefresh, intervalMs = 30000) {
     let ws = null
     let closedByCleanup = false
     try {
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-      ws = new WebSocket(`${proto}//${window.location.host}/ws/live`)
+      const wsBase = API_BASE_URL
+        ? API_BASE_URL.replace(/^http/i, 'ws')
+        : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`
+      ws = new WebSocket(`${wsBase}/ws/live`)
       ws.onopen = () => setWsConnected(true)
       ws.onclose = () => {
         if (!closedByCleanup) setWsConnected(false)

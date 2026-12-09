@@ -1,6 +1,9 @@
+import atexit
 import importlib.util
 import json
+import queue
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -94,6 +97,166 @@ _HUMAN_OR_VEHICLE_LABELS = {
 }
 
 _YOLO_CACHE: Dict[str, Tuple[float, Any]] = {}
+
+
+class _PersistentWorkerClient:
+    """Thread-safe persistent isolated ML worker manager for cold-start robustness."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._proc: Optional[subprocess.Popen[str]] = None
+        self._line_queue: Optional[queue.Queue[Optional[str]]] = None
+        self._key: Optional[Tuple[str, str, float]] = None
+
+    def _stop_locked(self) -> None:
+        if self._proc is not None:
+            try:
+                if self._proc.poll() is None and self._proc.stdin:
+                    self._proc.stdin.write(json.dumps({"cmd": "shutdown"}) + "\n")
+                    self._proc.stdin.flush()
+                    self._proc.wait(timeout=2)
+            except Exception:
+                try:
+                    self._proc.kill()
+                except Exception:
+                    pass
+        self._proc = None
+        self._line_queue = None
+        self._key = None
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._stop_locked()
+
+    @staticmethod
+    def _pump_stdout(proc: subprocess.Popen[str], out_q: queue.Queue[Optional[str]]) -> None:
+        try:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                out_q.put(line)
+        except Exception:
+            pass
+        finally:
+            out_q.put(None)
+
+    def _ensure_started_locked(
+        self, py_path: Path, weights_path: Path, startup_timeout: float
+    ) -> Optional[str]:
+        mtime = weights_path.stat().st_mtime
+        wanted = (str(py_path.resolve()), str(weights_path.resolve()), mtime)
+        if self._proc is not None and self._proc.poll() is None and self._key == wanted:
+            return None
+
+        self._stop_locked()
+        try:
+            proc = subprocess.Popen(
+                [
+                    str(py_path),
+                    str(WORKER_SCRIPT),
+                    "--serve",
+                    "--weights",
+                    str(weights_path),
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1,
+            )
+        except OSError as exc:
+            return f"Isolated ML worker could not start: {exc}"
+
+        out_q: queue.Queue[Optional[str]] = queue.Queue()
+        reader = threading.Thread(target=self._pump_stdout, args=(proc, out_q), daemon=True)
+        reader.start()
+
+        while True:
+            try:
+                raw_line = out_q.get(timeout=startup_timeout)
+            except queue.Empty:
+                stderr_msg = ""
+                try:
+                    proc.kill()
+                    if proc.stderr:
+                        stderr_msg = proc.stderr.read().strip()
+                except Exception:
+                    pass
+                detail = f" ({stderr_msg})" if stderr_msg else ""
+                return f"Isolated ML worker cold-start timed out after {int(startup_timeout)}s{detail}."
+
+            if raw_line is None:
+                err_txt = ""
+                try:
+                    if proc.stderr:
+                        err_txt = proc.stderr.read().strip()
+                except Exception:
+                    pass
+                return f"Isolated ML worker exited during startup: {err_txt or f'code {proc.poll()}'}"
+
+            cleaned = raw_line.strip()
+            if not cleaned:
+                continue
+            try:
+                handshake = json.loads(cleaned)
+            except json.JSONDecodeError:
+                continue
+            if handshake.get("ok") and handshake.get("ready"):
+                self._proc = proc
+                self._line_queue = out_q
+                self._key = wanted
+                return None
+            err_detail = handshake.get("error") or cleaned
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            return f"Isolated ML worker startup error: {err_detail}"
+
+    def predict(
+        self,
+        py_path: Path,
+        weights_path: Path,
+        image_path: Path,
+        conf_threshold: float,
+        request_timeout: float,
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        startup_timeout = max(float(request_timeout), 120.0)
+        with self._lock:
+            start_err = self._ensure_started_locked(py_path, weights_path, startup_timeout)
+            if start_err is not None:
+                return None, start_err
+
+            assert self._proc is not None and self._proc.stdin is not None and self._line_queue is not None
+            try:
+                self._proc.stdin.write(
+                    json.dumps({"image": str(image_path), "conf": float(conf_threshold)}) + "\n"
+                )
+                self._proc.stdin.flush()
+            except Exception as exc:
+                self._stop_locked()
+                return None, f"Failed writing request to isolated ML worker: {exc}"
+
+            while True:
+                try:
+                    raw_line = self._line_queue.get(timeout=request_timeout)
+                except queue.Empty:
+                    self._stop_locked()
+                    return None, f"Isolated ML worker inference timed out after {int(request_timeout)}s."
+                if raw_line is None:
+                    self._stop_locked()
+                    return None, "Isolated ML worker closed unexpectedly during inference."
+                cleaned = raw_line.strip()
+                if not cleaned:
+                    continue
+                try:
+                    payload = json.loads(cleaned)
+                except json.JSONDecodeError:
+                    continue
+                return payload, None
+
+
+_PERSISTENT_WORKER = _PersistentWorkerClient()
+atexit.register(_PERSISTENT_WORKER.shutdown)
 
 
 def normalize_wildlife_label(raw_label: str) -> Tuple[str, str]:
@@ -218,35 +381,16 @@ class WildlifeDetectionModel(BaseDetectionModel):
         py_path = _isolated_ml_python_path()
         if py_path is None or not py_path.is_file() or not WORKER_SCRIPT.exists():
             return None, None, "Isolated ML Python environment is unavailable."
-        try:
-            proc = subprocess.run(
-                [
-                    str(py_path),
-                    str(WORKER_SCRIPT),
-                    "--weights",
-                    str(self.weights_path),
-                    "--image",
-                    str(image_path),
-                    "--conf",
-                    str(conf_threshold),
-                ],
-                capture_output=True,
-                text=True,
-                timeout=settings.WILDLIFE_DETECTION_TIMEOUT_SECONDS,
-                check=False,
-            )
-        except subprocess.SubprocessError as exc:
-            return None, None, f"Isolated ML worker execution failed: {exc}"
 
-        stdout_lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
-        if proc.returncode != 0 or not stdout_lines:
-            err_detail = stdout_lines[-1] if stdout_lines else (proc.stderr or f"exit code {proc.returncode}").strip()
-            return None, None, f"Isolated ML worker returned an error: {err_detail}"
-
-        try:
-            payload = json.loads(stdout_lines[-1])
-        except json.JSONDecodeError as exc:
-            return None, None, f"Invalid JSON from isolated ML worker: {exc}"
+        payload, worker_err = _PERSISTENT_WORKER.predict(
+            py_path=py_path,
+            weights_path=self.weights_path,
+            image_path=image_path,
+            conf_threshold=conf_threshold,
+            request_timeout=float(settings.WILDLIFE_DETECTION_TIMEOUT_SECONDS),
+        )
+        if worker_err is not None or payload is None:
+            return None, None, worker_err or "Isolated ML worker returned no response."
 
         if not payload.get("ok"):
             return None, None, str(payload.get("error") or "Isolated ML worker reported failure.")

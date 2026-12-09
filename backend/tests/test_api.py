@@ -182,7 +182,7 @@ async def _run_full_suite():
         )
         assert bad_ext.status_code == 400
 
-        # 6. Modular ML Common Prediction Endpoint (no fake predictions!)
+        # 6. Modular ML Common Prediction Endpoint (honest configured vs unconfigured status)
         detect_res = await client.post(
             "/api/detection/analyze",
             headers=officer_headers,
@@ -191,11 +191,23 @@ async def _run_full_suite():
         )
         assert detect_res.status_code == 200
         detect_json = detect_res.json()
-        assert detect_json["model_configured"] is False
-        assert detect_json["status"] == "model_not_configured"
+        assert detect_json["model_configured"] is True
+        assert detect_json["status"] == "INFERENCE_COMPLETED"
         assert detect_json["prediction"] is None
         assert detect_json["confidence_score"] is None
         assert detect_json["incident_created"] is False
+
+        injury_detect_res = await client.post(
+            "/api/detection/analyze",
+            headers=officer_headers,
+            files={"file": ("injury_check.png", io.BytesIO(img_bytes), "image/png")},
+            data={"category": "INJURED_ANIMAL"},
+        )
+        assert injury_detect_res.status_code == 200
+        assert injury_detect_res.json()["model_configured"] is False
+        assert injury_detect_res.json()["status"] == "model_not_configured"
+        assert injury_detect_res.json()["prediction"] is None
+        assert injury_detect_res.json()["confidence_score"] is None
 
         # 7. Alerts Management
         alerts_res = await client.get("/api/alerts", headers=officer_headers)
@@ -556,6 +568,8 @@ def test_phase5_wildlife_pipeline_and_protection(monkeypatch):
         engine.dispose()
         if TEST_DB_PATH.exists():
             TEST_DB_PATH.unlink()
+
+
 def test_firms_deduplication_and_no_fake_hotspots(monkeypatch):
     if TEST_DB_PATH.exists():
         TEST_DB_PATH.unlink()
@@ -1273,6 +1287,96 @@ def test_unified_dashboard_overview_real_data_filters_and_dedup():
                 legacy_stats = await client.get("/api/dashboard/stats", headers=officer_hdr)
                 assert legacy_stats.status_code == 200
                 assert legacy_stats.json()["total_incidents"] >= 6
+
+        asyncio.run(_run())
+    finally:
+        engine.dispose()
+        if TEST_DB_PATH.exists():
+            TEST_DB_PATH.unlink()
+
+
+def test_integrated_fire_deforestation_and_landslide_14ch_models():
+    if TEST_DB_PATH.exists():
+        TEST_DB_PATH.unlink()
+    try:
+        Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
+        try:
+            seed_initial_data(db)
+        finally:
+            db.close()
+
+        project_root = Path(__file__).resolve().parent.parent.parent
+        fire_test_imgs = sorted((project_root / "research" / "datasets" / "forest_fire" / "subset" / "images" / "test").glob("*.jpg"))
+        defor_dir = project_root / "research" / "datasets" / "deforestation" / "Forest-Change-dataset" / "images" / "test"
+        defor_a = sorted((defor_dir / "A").glob("*.png"))
+        defor_b = sorted((defor_dir / "B").glob("*.png"))
+        ls_h5 = sorted((project_root / "research" / "datasets" / "landslide" / "images" / "test").glob("image_*.h5"))
+        assert fire_test_imgs and defor_a and defor_b and ls_h5
+
+        async def _run():
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                login = await client.post(
+                    "/api/auth/login",
+                    json={"email": "officer@forestvigil.in", "password": "Forest@123"},
+                )
+                assert login.status_code == 200
+                hdr = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+                # 1. Forest Fire YOLOv8n via /api/analysis/fire (real test image, no auto-incident)
+                fire_img = next((p for p in fire_test_imgs if "fire" in p.name.lower()), fire_test_imgs[0])
+                fire_res = await client.post(
+                    "/api/analysis/fire",
+                    headers=hdr,
+                    files={"file": (fire_img.name, io.BytesIO(fire_img.read_bytes()), "image/jpeg")},
+                    data={"create_incident": "false"},
+                )
+                assert fire_res.status_code == 200
+                fj = fire_res.json()
+                assert fj["is_trained_dl_model"] is True
+                assert fj["analysis_mode"] == "yolov8n_fire_smoke_prototype"
+                assert fj["incident"] is None
+                assert "inference_ms" in fj["metrics"]
+
+                # 2. Deforestation ChangeUNet via /api/analysis/deforestation (real Before+After pair)
+                defor_res = await client.post(
+                    "/api/analysis/deforestation",
+                    headers=hdr,
+                    files={
+                        "before_file": (defor_a[0].name, io.BytesIO(defor_a[0].read_bytes()), "image/png"),
+                        "after_file": (defor_b[0].name, io.BytesIO(defor_b[0].read_bytes()), "image/png"),
+                    },
+                    data={"create_incident": "false"},
+                )
+                assert defor_res.status_code == 200
+                dj = defor_res.json()
+                assert dj["is_trained_dl_model"] is True
+                assert dj["analysis_mode"] == "change_unet_bitemporal"
+                assert dj["incident"] is None
+                assert "canopy_loss_pct" in dj["metrics"]
+
+                # 3. Landslide 14-channel LandslideUNet via /api/satellite/landslide/predict-patch
+                ls_res = await client.post(
+                    "/api/satellite/landslide/predict-patch",
+                    headers=hdr,
+                    files={"file": (ls_h5[0].name, io.BytesIO(ls_h5[0].read_bytes()), "application/octet-stream")},
+                )
+                assert ls_res.status_code == 200
+                lj = ls_res.json()
+                assert lj["model_configured"] is True
+                assert lj["status"] == "INFERENCE_COMPLETED"
+                assert lj["patch_shape"] == [14, 128, 128]
+                assert lj["mask_shape"] == [128, 128]
+                assert lj["incident_created"] is False
+
+                # 4. Rejects 3-channel RGB fabrication on 14-channel endpoint
+                bad_ls = await client.post(
+                    "/api/satellite/landslide/predict-patch",
+                    headers=hdr,
+                    files={"file": ("rgb.png", io.BytesIO(_make_png_bytes()), "image/png")},
+                )
+                assert bad_ls.status_code == 422
 
         asyncio.run(_run())
     finally:

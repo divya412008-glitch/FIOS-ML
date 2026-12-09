@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { ImageOff, Loader2 } from 'lucide-react'
-import { getStoredToken } from '../../services/api'
+import { getStoredToken, resolveApiUrl } from '../../services/api'
 
 /**
  * Renders either a standard URL (/uploads/...) or a JWT-protected backend media URL (/api/...).
@@ -19,7 +19,7 @@ export function ProtectedImage({ src, alt = 'Evidence image', className = '', on
     }
 
     if (!src.startsWith('/api/')) {
-      setResolvedSrc(src)
+      setResolvedSrc(src.startsWith('/uploads/') ? resolveApiUrl(src) : src)
       setFailed(false)
       return undefined
     }
@@ -30,7 +30,7 @@ export function ProtectedImage({ src, alt = 'Evidence image', className = '', on
     setFailed(false)
 
     const token = getStoredToken()
-    fetch(src, {
+    fetch(resolveApiUrl(src), {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     })
       .then((res) => {

@@ -210,8 +210,8 @@ export function DeforestationPage() {
         <AnalysisWorkspace
           title="Manual Canopy Pair Comparison"
           subtitle="Upload custom baseline and follow-up aerial/satellite captures for Excess Greenness diff."
-          bannerTitle="Manual Dual-Image Baseline (OpenCV ExG)"
-          bannerMessage="Computes pixel-level Excess Greenness (ExG) difference between two uploaded images and highlights cleared patches in red."
+          bannerTitle="ChangeUNet Bi-Temporal Canopy Segmentation (Dual-Image Upload)"
+          bannerMessage="Runs the trained 6-channel ChangeUNet model on uploaded Before and After imagery (falling back to OpenCV ExG if weights are unavailable). Potential AI detections require officer verification."
           dualUpload
           primaryLabel="Upload Baseline (Before) Canopy Image"
           secondaryLabel="Upload Recent (After) Canopy Image"

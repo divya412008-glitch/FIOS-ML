@@ -83,7 +83,12 @@ export function AnimalInjuryPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {cases.map((c) => (
+          {cases.length === 0 ? (
+            <div className="md:col-span-2 rounded-2xl bg-[#F7F5EC] border border-[#DCE9D5] p-6 text-center text-xs text-[#795B45]">
+              No injured wildlife triage incidents logged yet. Submit a photo report above or log a manual field report in Wildlife Monitoring.
+            </div>
+          ) : (
+            cases.map((c) => (
             <div
               key={c.id}
               onClick={() => setSelected(c)}
@@ -104,7 +109,8 @@ export function AnimalInjuryPage() {
                 <span>{formatDateTime(c.detected_at)}</span>
               </div>
             </div>
-          ))}
+            ))
+          )}
         </div>
       </div>
 

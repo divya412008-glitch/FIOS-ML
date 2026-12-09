@@ -7,8 +7,8 @@ export function FireDetectionPage() {
     <AnalysisWorkspace
       title="Forest Fire & Thermal Smoke Detection"
       subtitle="Upload satellite, drone, or watchtower imagery to run spectral flame & smoke pre-screening."
-      bannerTitle="Phase 1 Spectral Fire Screening (CNN/YOLOv8 planned in Phase 3)"
-      bannerMessage="This module executes real OpenCV HSV flame-hue + low-saturation smoke haze pixel segmentation on your upload. It does not simulate a trained CNN/YOLO prediction; trained PyTorch weights will integrate in Phase 3."
+      bannerTitle="YOLOv8n Forest Fire & Smoke Prototype (D-Fire Trained)"
+      bannerMessage="This module executes the isolated YOLOv8n fire & smoke detector (falling back to OpenCV HSV pre-screening if weights are unavailable). All AI detections require Forest Officer verification."
       primaryLabel="Upload Forest / Satellite Fire Image"
       endpointFn={api.analyzeFire}
       defaultCoords={{

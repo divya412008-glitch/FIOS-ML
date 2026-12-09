@@ -52,6 +52,13 @@ class Settings(BaseSettings):
     WILDLIFE_CONFIDENCE_THRESHOLD: float = 0.40
     WILDLIFE_DETECTION_TIMEOUT_SECONDS: int = 45
 
+    # Newly Trained Module Checkpoints (isolated ML env)
+    FIRE_YOLO_WEIGHTS_PATH: str = "research/runs/forest_fire/weights/best.pt"
+    FIRE_CONFIDENCE_THRESHOLD: float = 0.35
+    DEFORESTATION_UNET_WEIGHTS_PATH: str = "research/runs/deforestation/best.pt"
+    LANDSLIDE_UNET_WEIGHTS_PATH: str = "research/runs/landslide/best.pt"
+    LANDSLIDE_UNET_CONFIG_PATH: str = "research/runs/landslide/config.json"
+
     # Automated Background Collection Intervals (seconds)
     ENABLE_BACKGROUND_SCHEDULER: bool = True
     FIRMS_SYNC_INTERVAL_SECONDS: int = 300

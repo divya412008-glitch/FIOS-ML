@@ -1,0 +1,14 @@
+{
+  "split": "test",
+  "samples": 33,
+  "iou": 0.3955,
+  "dice": 0.5668,
+  "precision": 0.544,
+  "recall": 0.5916,
+  "pixel_accuracy": 0.9605,
+  "tp": 55822,
+  "fp": 46801,
+  "fn": 38535,
+  "tn": 2021530,
+  "loss": 0.451
+}

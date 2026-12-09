@@ -1,13 +1,15 @@
 from datetime import date
+from pathlib import Path
+import uuid
 from typing import List, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.security import get_current_user
+from app.core.security import get_current_user, require_roles
 from app.database.session import get_db
 from app.models.entities import SatelliteComparison, SatelliteObservation, User
 from app.schemas.schemas import (
@@ -171,6 +173,8 @@ def deforestation_scene_candidates(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -207,6 +211,8 @@ def compare_deforestation_scenes(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Sentinel-2 comparison failed: {exc}") from exc
 
@@ -216,7 +222,7 @@ def review_deforestation_result(
     comparison_id: int,
     payload: ComparisonReviewRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(["admin", "senior_ranger", "officer"])),
 ):
     try:
         return review_deforestation_comparison(
@@ -251,6 +257,8 @@ def landslide_scene_candidates(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -289,6 +297,8 @@ def compare_landslide_scenes(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Landslide screening failed: {exc}") from exc
 
@@ -298,7 +308,7 @@ def review_landslide_result(
     comparison_id: int,
     payload: ComparisonReviewRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(["admin", "senior_ranger", "officer"])),
 ):
     try:
         return review_landslide_comparison(
@@ -310,3 +320,53 @@ def review_landslide_result(
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/landslide/predict-patch")
+async def predict_landslide_14ch_patch(
+    file: UploadFile = File(...),
+    threshold: float = Query(default=0.50, ge=0.05, le=0.95),
+    _: User = Depends(get_current_user),
+):
+    """Run 14-channel LandslideUNet ONLY on genuine 14-band Sentinel-2 + DEM/Slope (.h5/.npy) patches."""
+    from app.core.config import UPLOADS_DIR
+    from app.ml.registry import MODEL_REGISTRY
+
+    raw_name = Path(file.filename or "patch.h5").name
+    ext = Path(raw_name).suffix.lower()
+    if ext not in {".h5", ".npy"}:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "14-channel LandslideUNet requires genuine Sentinel-2 (12 bands) + DEM + Slope (.h5 or .npy); "
+                "3-channel RGB images are rejected instead of fabricating missing channels."
+            ),
+        )
+
+    uid = uuid.uuid4().hex[:10]
+    tmp_dir = UPLOADS_DIR / "originals"
+    ann_dir = UPLOADS_DIR / "annotated"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    ann_dir.mkdir(parents=True, exist_ok=True)
+    patch_path = tmp_dir / f"ls_patch_{uid}{ext}"
+    mask_path = ann_dir / f"ls_mask_{uid}.png"
+    patch_path.write_bytes(await file.read())
+
+    model = MODEL_REGISTRY["LANDSLIDE"]
+    pred = model.predict(patch_path, extra={"mask_output_path": str(mask_path), "threshold": threshold})
+    proc = pred.processing_info or {}
+    return {
+        "model_configured": pred.model_configured,
+        "status": pred.status,
+        "prediction": pred.prediction,
+        "confidence_score": pred.confidence_score,
+        "message": pred.message,
+        "patch_shape": proc.get("patch_shape"),
+        "mask_shape": proc.get("mask_shape"),
+        "landslide_pct": proc.get("landslide_pct"),
+        "mean_prob": proc.get("mean_prob"),
+        "max_prob": proc.get("max_prob"),
+        "inference_ms": proc.get("inference_ms"),
+        "mask_image_url": f"/uploads/annotated/ls_mask_{uid}.png" if mask_path.exists() else None,
+        "incident_created": False,
+    }

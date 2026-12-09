@@ -1,0 +1,66 @@
+{
+  "dataset": "C:/Users/divya/OneDrive/Desktop/FIOS/research/datasets/expanded_600/data.yaml",
+  "splits_used_for_training": [
+    "train",
+    "val"
+  ],
+  "held_out_test_split_used": false,
+  "weights": {
+    "best_pt": "C:/Users/divya/OneDrive/Desktop/FIOS/research/runs/wildlife_expanded_600/weights/best.pt",
+    "best_bytes": 6498218,
+    "last_pt": "C:/Users/divya/OneDrive/Desktop/FIOS/research/runs/wildlife_expanded_600/weights/last.pt",
+    "last_bytes": 6498218
+  },
+  "epochs_monitored": 43,
+  "validation_metrics": {
+    "overall": {
+      "precision": 0.9236,
+      "recall": 0.8004,
+      "mAP50": 0.8774,
+      "mAP50_95": 0.6594
+    },
+    "per_class": {
+      "deer": {
+        "class_id": 0,
+        "precision": 1.0,
+        "recall": 0.5487,
+        "mAP50": 0.8697,
+        "mAP50_95": 0.6191
+      },
+      "wild_boar": {
+        "class_id": 1,
+        "precision": 0.8406,
+        "recall": 0.6296,
+        "mAP50": 0.6358,
+        "mAP50_95": 0.469
+      },
+      "asian_elephant": {
+        "class_id": 2,
+        "precision": 0.8191,
+        "recall": 0.8235,
+        "mAP50": 0.8815,
+        "mAP50_95": 0.6316
+      },
+      "leopard": {
+        "class_id": 3,
+        "precision": 0.9775,
+        "recall": 1.0,
+        "mAP50": 1.0,
+        "mAP50_95": 0.8
+      },
+      "tiger": {
+        "class_id": 4,
+        "precision": 0.9808,
+        "recall": 1.0,
+        "mAP50": 1.0,
+        "mAP50_95": 0.7773
+      }
+    },
+    "speed_ms": {
+      "preprocess": 0.28,
+      "inference": 7.81,
+      "loss": 0.0,
+      "postprocess": 1.0
+    }
+  }
+}
